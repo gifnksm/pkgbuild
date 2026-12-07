@@ -1,0 +1,79 @@
+# Maintainer: NAKASHIMA, Makoto <makoto.nksm@gmail.com>
+# Original: https://aur.archlinux.org/packages/bochs
+
+_pkgname=bochs
+pkgname=${_pkgname}-wx-qt5
+pkgver=3.1
+pkgrel=2
+pkgdesc="A portable x86 PC emulation software package, including GUI debugger"
+arch=('x86_64' 'pentium4' 'i686')
+url="http://bochs.sourceforge.net/"
+license=('LGPL-2.1-or-later')
+depends=('gcc-libs' 'libxrandr' 'libxpm' 'gtk3' 'wxwidgets-qt5')
+provides=('bochs')
+conflicts=('bochs')
+source=("https://downloads.sourceforge.net/sourceforge/$_pkgname/$_pkgname-$pkgver.tar.gz")
+sha256sums=('14aaf78dbe1337987923fffc4e7a962ae56abcf9a87474ace39e593f9f84ee84')
+
+prepare() {
+    # upstream's 3.1 release tarball extracts to a bare "bochs/" dir
+    # instead of "bochs-$pkgver/" like every prior release; normalize it
+    # so the rest of this PKGBUILD doesn't need to care either way.
+    if [ ! -d "$srcdir/$_pkgname-$pkgver" ] && [ -d "$srcdir/$_pkgname" ]; then
+        mv "$srcdir/$_pkgname" "$srcdir/$_pkgname-$pkgver"
+    fi
+
+    cd "$srcdir/$_pkgname-$pkgver"
+    # 4.X kernel is basically 3.20
+    sed -i 's/2\.6\*|3\.\*)/2.6*|3.*|4.*)/' configure*
+
+    # Include XPM icons when building with wxWidgets Qt5 (__WXQT__)
+    sed -i 's/^#ifdef __WXGTK__/#if defined(__WXGTK__) || defined(__WXQT__)/g' gui/wxmain.cc
+}
+
+build() {
+    cd "$srcdir/$_pkgname-$pkgver"
+
+    ./configure \
+        --prefix=/usr \
+        --with-wx \
+        --with-x11 \
+        --with-x \
+        --with-term \
+        --disable-docbook \
+        --enable-cpu-level=6 \
+        --enable-fpu \
+        --enable-3dnow \
+        --enable-smp \
+        --enable-x86-64 \
+        --enable-avx \
+        --enable-evex \
+        --enable-long-phy-address \
+        --enable-pcidev \
+        --enable-usb \
+        --enable-debugger \
+        --enable-debugger-gui \
+        WX_CONFIG=/usr/bin/wx-config-qt
+        #--with-sdl
+        #--enable-x86-debugger
+        #--enable-all-optimizations
+        #--enable-plugins
+    sed -i 's/^LIBS = /LIBS = -lpthread/g' Makefile
+    make -j$(nproc)
+}
+
+package() {
+    cd "$srcdir/$_pkgname-$pkgver"
+    make DESTDIR="$pkgdir" install
+    install -Dm644 .bochsrc "$pkgdir/etc/bochsrc-sample.txt"
+}
+
+# disable host PCI device mapping, not supported for newer kernels in Bochs itself
+if [ "${CARCH}" = "i486" -o  "${CARCH}" = "i686" -o "${CARCH}" = "pentium4" ]; then
+  eval "$(
+    declare -f build | \
+      sed '
+        s@--enable-pcidev@--disable-pcidev@g
+      '
+  )"
+fi
